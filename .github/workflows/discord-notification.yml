@@ -1,0 +1,118 @@
+name: Générer Image et Déployer
+
+on:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+jobs:
+  generation-image:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Cloner le dépôt
+        uses: actions/checkout@v4
+
+      - name: Récupérer le message du commit
+        run: |
+          MSG=$(git log -1 --pretty=%B | head -1)
+          echo "MESSAGE=$MSG" >> $GITHUB_ENV
+
+      - name: Appel API DynaPictures
+        run: |
+          curl -s -X POST "https://api.dynapictures.com/designs/87ce71f347" \
+            -H "Authorization: Bearer ${{ secrets.DYNAPICTURES_API_KEY }}" \
+            -H "Content-Type: application/json" \
+            -d "{\"params\": [{\"name\": \"text1\", \"text\": \"$MESSAGE\"}]}" \
+            -o response.json
+
+      - name: Télécharger l'image générée
+        run: |
+          URL=$(jq -r '.imageUrl' response.json)
+          mkdir -p images
+          curl -s -o "images/image-$(date +%s).png" "$URL"
+
+      - name: Sauvegarder l'image en artefact
+        uses: actions/upload-artifact@v4
+        with:
+          name: images-generees
+          path: images/
+
+  deploy:
+    runs-on: ubuntu-latest
+    needs: generation-image
+    permissions:
+      contents: write
+    steps:
+      - name: Cloner gh-pages (images existantes)
+        uses: actions/checkout@v4
+        with:
+          ref: gh-pages
+        continue-on-error: true
+
+      - name: Préparer le dossier images
+        run: mkdir -p images
+      
+      - name: Télécharger l'artefact
+        uses: actions/download-artifact@v4
+        with:
+          name: images-generees
+          path: images/
+
+      - name: Générer index.html
+        run: |
+          echo "<html><body><h1>Images générées</h1>" > index.html
+          for img in images/*.png; do
+            filename=$(basename "$img")
+            echo "<div><img src='images/$filename' width='300'><p>$filename</p></div>" >> index.html
+          done
+          echo "</body></html>" >> index.html
+
+      - name: Déployer sur GitHub Pages
+        uses: peaceiris/actions-gh-pages@v3
+        with:
+          github_token: ${{ secrets.GITHUB_TOKEN }}
+          publish_dir: .
+          keep_files: true
+
+  notify-discord:
+    runs-on: ubuntu-latest
+    needs: deploy  # Attend que le déploiement soit terminé
+    steps:
+      - name: Cloner le dépôt
+        uses: actions/checkout@v4
+
+      - name: Récupérer le message du commit
+        run: |
+          MSG=$(git log -1 --pretty=%B | head -1)
+          echo "MESSAGE=$MSG" >> $GITHUB_ENV
+
+      - name: Télécharger l'artefact
+        uses: actions/download-artifact@v4
+        with:
+          name: images-generees
+          path: ./artifacts/
+
+      - name: Extraire le nom du fichier et construire l'URL
+        run: |
+          IMAGE_NAME=$(ls ./artifacts/ | head -n 1)
+          echo "IMAGE_NAME=$IMAGE_NAME" >> $GITHUB_ENV
+          echo "IMAGE_URL=https://lisinsau.github.io/devops-19-03-26-ex2/images/$IMAGE_NAME" >> $GITHUB_ENV
+
+      - name: Envoyer la notification sur Discord
+        run: |
+          payload=$(jq -n \
+            --arg message "$MESSAGE" \
+            --arg image_url "$IMAGE_URL" \
+            '{
+              username: "GitHub BOT",
+              avatar_url: "https://github.githubassets.com/images/modules/logos_page/GitHub-Mark.png",
+              embeds: [{
+                title: "Nouveau commit",
+                description: ("Commit : " + $message),
+                color: 15258703,
+                image: { url: $image_url },
+                footer: { text: "GitHub Actions - Automatisation" }
+              }]
+            }')
+          curl -H "Content-Type: application/json" -X POST "${{ secrets.DISCORD_WEBHOOK_URL }}" -d "$payload"
