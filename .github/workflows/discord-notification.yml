@@ -97,7 +97,7 @@ jobs:
         run: |
           IMAGE_NAME=$(ls ./artifacts/ | head -n 1)
           echo "IMAGE_NAME=$IMAGE_NAME" >> $GITHUB_ENV
-          echo "IMAGE_URL=https://lisinsau.github.io/devops-19-03-26-ex2/images/$IMAGE_NAME" >> $GITHUB_ENV
+          echo "IMAGE_URL=https://lisinsau.github.io/devops-discord/images/$IMAGE_NAME" >> $GITHUB_ENV
 
       - name: Envoyer la notification sur Discord
         run: |
