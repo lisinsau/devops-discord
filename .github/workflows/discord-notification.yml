@@ -109,7 +109,7 @@ jobs:
               avatar_url: "https://github.githubassets.com/images/modules/logos_page/GitHub-Mark.png",
               embeds: [{
                 title: "Nouveau commit",
-                description: ("Commit : " + $message),
+                description: ("Commit : " + $message + "\n📷 Image : " + $image_url),
                 color: 15258703,
                 image: { url: $image_url },
                 footer: { text: "GitHub Actions - Automatisation" }
